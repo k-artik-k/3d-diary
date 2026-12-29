@@ -99,6 +99,7 @@ export async function askCloudWorker({ question, history = [] }) {
     });
     if (!res.ok) {
       if (res.status === 401) clearCloudSession();
+      console.warn('Cloud Worker /api/ask failed:', res.status, await res.text().catch(() => ''));
       return null;
     }
     const data = await res.json();

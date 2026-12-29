@@ -183,7 +183,11 @@ function renderArchiveInfo() {
   }
 
   const embedModel = pickEmbedModel(ollamaStatus.installed || []);
-  if (!ollamaStatus.online) {
+  if (cloudStatus.unlocked) {
+    llmStatusEl.textContent = `Voice: Cloudflare Workers AI · ${cloudStatus.chatModel || 'llama-3.1-8b'}`;
+  } else if (isSitePasswordMode()) {
+    llmStatusEl.textContent = 'Voice: locked behind diary password.';
+  } else if (!ollamaStatus.online) {
     llmStatusEl.textContent = 'Voice: local Ollama offline · quiet fallback active';
   } else if (!ollamaStatus.model) {
     llmStatusEl.textContent = 'Voice: Ollama running, no model pulled yet';
@@ -208,6 +212,12 @@ async function refreshCloud() {
 }
 
 async function refreshOllama() {
+  // Never probe http://127.0.0.1 on the deployed HTTPS Pages site!
+  if (isSitePasswordMode()) {
+    ollamaStatus = { online: false, model: null, base: null, installed: [] };
+    renderArchiveInfo();
+    return;
+  }
   ollamaStatus = await probeOllama();
   renderArchiveInfo();
   if (ollamaStatus.online && ollamaStatus.model) {
@@ -322,8 +332,8 @@ function launchOllamaStream(question, retrieval) {
       }
     }
 
-    // 2. Otherwise check local Ollama (with semantic query vector + Life Chapter Cards!)
-    if (!ollamaStatus.online || !ollamaStatus.model) {
+    // 2. Local Ollama mode only when NOT on the deployed shared cloud site
+    if (!isSitePasswordMode() && (!ollamaStatus.online || !ollamaStatus.model)) {
       ollamaStatus = await probeOllama();
       renderArchiveInfo();
     }
@@ -806,6 +816,11 @@ window.addEventListener('drop', (ev) => {
 });
 
 btnTestLlm.addEventListener('click', async () => {
+  if (isSitePasswordMode()) {
+    llmStatusEl.textContent = 'Voice: checking cloud link…';
+    await refreshCloud();
+    return;
+  }
   llmStatusEl.textContent = 'Voice: checking local Ollama…';
   await refreshOllama();
 });
