@@ -9,7 +9,7 @@ binding = "AI"
 # Then paste the returned id below before running `npx wrangler deploy`.
 [[kv_namespaces]]
 binding = "DIARY_KV"
-id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+id = "04314bc96ab14f05b75d5d2aeb23d920"
 
 [vars]
 # Comma-separated frontend origins allowed to call this Worker

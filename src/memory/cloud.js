@@ -3,9 +3,18 @@
 
 const KEY_URL = 'diary-cloud-worker-url';
 const KEY_TOKEN = 'diary-cloud-session-token';
+const ENV_WORKER_URL = String(import.meta.env?.VITE_CLOUD_WORKER_URL || '').trim().replace(/\/+$/, '');
+
+export function getDefaultCloudUrl() {
+  return ENV_WORKER_URL;
+}
+
+export function isSitePasswordMode() {
+  return Boolean(ENV_WORKER_URL);
+}
 
 export function getCloudUrl() {
-  return localStorage.getItem(KEY_URL) || '';
+  return localStorage.getItem(KEY_URL) || ENV_WORKER_URL || '';
 }
 
 export function setCloudUrl(url) {

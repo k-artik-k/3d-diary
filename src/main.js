@@ -17,6 +17,7 @@ import {
   checkCloudStatus,
   clearCloudSession,
   getCloudUrl,
+  isSitePasswordMode,
   unlockCloudWorker,
   uploadCuratedToCloud,
 } from './memory/cloud.js';
@@ -83,6 +84,12 @@ const cloudStatusEl = document.getElementById('cloud-status');
 const dropOverlay = document.getElementById('drop-overlay');
 const loadingOverlay = document.getElementById('loading-overlay');
 const loadingFill = document.getElementById('loading-fill');
+const siteLock = document.getElementById('site-lock');
+const siteLockForm = document.getElementById('site-lock-form');
+const siteLockInput = document.getElementById('site-lock-input');
+const siteLockError = document.getElementById('site-lock-error');
+
+let siteLocked = false;
 
 // App state
 let state = STATES.DESK_IDLE;
@@ -493,10 +500,10 @@ const scene3d = new PalimpsestScene(canvas, pageRig, {
     loadingFill.style.width = `${Math.max(10, Math.round(pct))}%`;
   },
   onClickBook: () => {
-    if (archiveDrawer.hidden && plainReader.hidden) openDiary();
+    if (!siteLocked && archiveDrawer.hidden && plainReader.hidden) openDiary();
   },
   onClickRightPage: () => {
-    if (archiveDrawer.hidden && plainReader.hidden && (state === STATES.READING || state === STATES.WRITING)) {
+    if (!siteLocked && archiveDrawer.hidden && plainReader.hidden && (state === STATES.READING || state === STATES.WRITING)) {
       enterWritingMode();
     }
   },
@@ -571,6 +578,7 @@ scene3d.externalTick = (dt) => {
 };
 
 window.addEventListener('keydown', (ev) => {
+  if (siteLocked) return;
   if (!plainReader.hidden) {
     if (ev.key === 'Escape') plainReader.hidden = true;
     return;
@@ -773,6 +781,13 @@ btnCloudLock.addEventListener('click', () => {
   clearCloudSession();
   cloudStatus = { unlocked: false, online: Boolean(getCloudUrl()) };
   renderArchiveInfo();
+  if (isSitePasswordMode()) {
+    closeDiary();
+    archiveDrawer.hidden = true;
+    siteLocked = true;
+    siteLock.hidden = false;
+    requestAnimationFrame(() => siteLockInput.focus());
+  }
   showStatus('Cloud session locked.', 2200);
 });
 
@@ -830,6 +845,34 @@ btnClearArchive.addEventListener('click', async () => {
   updateControls();
 });
 
+siteLockForm.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const pw = siteLockInput.value;
+  if (!pw) return;
+  siteLockError.textContent = '';
+  try {
+    await unlockCloudWorker(getCloudUrl(), pw);
+    siteLockInput.value = '';
+    siteLocked = false;
+    await refreshCloud();
+    foley.unlock();
+    foley.playLeatherCreak(true);
+    siteLock.classList.add('is-unsealed');
+    setTimeout(() => {
+      siteLock.hidden = true;
+      siteLock.classList.remove('is-unsealed');
+    }, 820);
+  } catch (err) {
+    siteLockError.textContent = err.message === 'Wrong password.'
+      ? 'The seal does not yield.'
+      : err.message;
+    siteLockForm.classList.remove('is-shake');
+    void siteLockForm.offsetWidth;
+    siteLockForm.classList.add('is-shake');
+    siteLockInput.select();
+  }
+});
+
 async function init() {
   try {
     await document.fonts.ready;
@@ -841,7 +884,14 @@ async function init() {
     if (archiveEntries[0]?.date) currentSpreadDate = archiveEntries[0].date;
     renderArchiveInfo();
     refreshOllama();
-    refreshCloud();
+    await refreshCloud();
+
+    // Shared cloud deployment mode: gate the ENTIRE diary behind the front-door password seal!
+    if (isSitePasswordMode() && !cloudStatus.unlocked) {
+      siteLocked = true;
+      siteLock.hidden = false;
+      requestAnimationFrame(() => siteLockInput.focus());
+    }
 
     await scene3d.load();
     updateControls();

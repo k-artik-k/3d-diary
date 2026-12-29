@@ -489,6 +489,104 @@ body,
   transition: width 0.25s ease;
 }
 
+/* Front-door password seal for shared cloud deployments */
+.site-lock {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 3, 3, 0.72);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transition: opacity 0.8s ease;
+  padding: 24px;
+}
+
+.site-lock[hidden] {
+  display: none;
+}
+
+.site-lock.is-unsealed {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.site-lock-form {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: min(320px, 100%);
+  text-align: center;
+}
+
+.site-lock-title {
+  font-family: 'Meddon', 'IM Fell English', Georgia, serif;
+  font-size: clamp(1.85rem, 4vw, 2.5rem);
+  color: rgba(228, 210, 174, 0.9);
+  text-shadow: 0 3px 22px rgba(0, 0, 0, 0.95);
+}
+
+.site-lock-sub {
+  margin-top: -6px;
+  font-family: 'La Belle Aurore', 'IM Fell English', serif;
+  font-size: 1.06rem;
+  color: rgba(214, 196, 160, 0.56);
+}
+
+.site-lock-input {
+  margin-top: 8px;
+  width: 100%;
+  appearance: none;
+  border: 0;
+  border-bottom: 1px solid rgba(196, 166, 112, 0.42);
+  background: transparent;
+  padding: 10px 4px;
+  text-align: center;
+  letter-spacing: 0.22em;
+  font-family: 'IM Fell English', Georgia, serif;
+  font-size: 1.05rem;
+  color: var(--parchment-ink);
+  outline: none;
+  transition: border-color 0.22s ease;
+}
+
+.site-lock-input::placeholder {
+  letter-spacing: 0.08em;
+  font-style: italic;
+  color: rgba(214, 198, 168, 0.38);
+}
+
+.site-lock-input:focus {
+  border-bottom-color: rgba(232, 200, 140, 0.85);
+}
+
+.site-lock-btn {
+  margin-top: 4px;
+  padding: 6px 14px;
+}
+
+.site-lock-error {
+  min-height: 1.2em;
+  font-family: 'IM Fell English', serif;
+  font-style: italic;
+  font-size: 0.88rem;
+  color: #df988c;
+}
+
+.site-lock-form.is-shake {
+  animation: lock-shake 0.36s ease;
+}
+
+@keyframes lock-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-8px); }
+  55% { transform: translateX(7px); }
+  80% { transform: translateX(-4px); }
+}
+
 @media (max-width: 520px) {
   .folio-sheet {
     padding: 22px 20px 20px;

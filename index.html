@@ -137,6 +137,24 @@
         <span class="loading-title">Opening…</span>
         <span class="loading-bar"><span id="loading-fill" class="loading-fill"></span></span>
       </div>
+
+      <!-- Minimal front-door password seal (only shown when VITE_CLOUD_WORKER_URL is configured!) -->
+      <div id="site-lock" class="site-lock" hidden aria-label="Password required">
+        <form id="site-lock-form" class="site-lock-form" autocomplete="off">
+          <p class="site-lock-title">The Diary</p>
+          <p class="site-lock-sub">this ledger is sealed</p>
+          <input
+            type="password"
+            id="site-lock-input"
+            class="site-lock-input"
+            placeholder="Password"
+            aria-label="Enter diary password"
+            required
+          />
+          <button type="submit" class="folio-link site-lock-btn">Unseal</button>
+          <p id="site-lock-error" class="site-lock-error" aria-live="polite"></p>
+        </form>
+      </div>
     </div>
 
     <script type="module" src="/src/main.js"></script>
