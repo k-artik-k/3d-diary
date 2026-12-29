@@ -13,7 +13,7 @@ id = "04314bc96ab14f05b75d5d2aeb23d920"
 
 [vars]
 # Comma-separated frontend origins allowed to call this Worker
-ALLOWED_ORIGINS = "http://localhost:5173,https://your-diary-site.pages.dev"
+ALLOWED_ORIGINS = "http://localhost:5173,https://3d-diary-5hk.pages.dev,https://9d36d1e2.3d-diary-5hk.pages.dev"
 CHAT_MODEL = "@cf/meta/llama-3.1-8b-instruct"
 EMBED_MODEL = "@cf/baai/bge-m3"
 
