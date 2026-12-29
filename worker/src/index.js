@@ -326,24 +326,50 @@ export default {
         },
       ];
 
-      let aiRes;
-      try {
-        aiRes = await env.AI.run(env.CHAT_MODEL || '@cf/meta/llama-3.1-8b-instruct', {
-          messages,
-          max_tokens: 160,
-          temperature: 0.34,
-        });
-      } catch (err) {
-        return json({ error: `Workers AI error: ${err?.message || String(err)}` }, 502, cors);
+      const candidateModels = [
+        env.CHAT_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+        '@cf/google/gemma-4-26b-a4b-it',
+      ].filter((v, i, a) => v && a.indexOf(v) === i);
+
+      let replyText = '';
+      let usedModel = candidateModels[0];
+      let lastErr = null;
+      for (const modelId of candidateModels) {
+        try {
+          const aiRes = await env.AI.run(modelId, {
+            messages,
+            max_tokens: 180,
+            temperature: 0.34,
+          });
+          const extracted = String(
+            aiRes?.response ?? aiRes?.text ?? aiRes?.choices?.[0]?.message?.content ?? ''
+          )
+            .replace(/<think>[\s\S]*?<\/think>/gi, '')
+            .trim();
+          if (extracted) {
+            replyText = extracted;
+            usedModel = modelId;
+            break;
+          }
+        } catch (err) {
+          lastErr = err;
+        }
       }
 
-      const replyText = String(aiRes?.response || aiRes?.text || aiRes?.choices?.[0]?.message?.content || '').trim();
+      if (!replyText) {
+        return json(
+          { error: `Workers AI error: ${lastErr?.message || String(lastErr || 'Empty response')}` },
+          502,
+          cors
+        );
+      }
+
       return json(
         {
           ok: true,
-          text: replyText || 'Nothing among these pages answers that clearly yet.',
+          text: replyText,
           sourceDate: scored[0]?.entry?.date || null,
-          mode: 'cloudflare-ai',
+          mode: `cloudflare-ai:${usedModel}`,
         },
         200,
         cors

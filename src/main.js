@@ -331,7 +331,9 @@ function launchOllamaStream(question, retrieval) {
         return cloudReply;
       }
       if (isSitePasswordMode()) {
-        const msg = 'The voice did not answer just now. Try again in a moment.';
+        const msg = cloudReply?.error
+          ? `Error: ${cloudReply.error}`
+          : 'The voice did not answer just now. Try again in a moment.';
         streamedText = msg;
         streamHeader = '';
         streamStarted = true;
