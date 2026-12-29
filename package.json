@@ -1,0 +1,28 @@
+{
+  "name": "palimpsest-3d-diary",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --port 4173"
+  },
+  "dependencies": {
+    "@fontsource/alex-brush": "^6.0.1",
+    "@fontsource/almendra-display": "^6.0.0",
+    "@fontsource/barlow-condensed": "^5.2.5",
+    "@fontsource/cinzel": "^5.2.5",
+    "@fontsource/great-vibes": "^6.0.2",
+    "@fontsource/im-fell-english": "^5.2.5",
+    "@fontsource/la-belle-aurore": "^6.0.0",
+    "@fontsource/meddon": "^6.0.0",
+    "@fontsource/noto-serif-telugu": "^5.2.5",
+    "@fontsource/pinyon-script": "^6.0.1",
+    "@fontsource/unifrakturmaguntia": "^6.0.0",
+    "three": "^0.176.0"
+  },
+  "devDependencies": {
+    "vite": "^6.3.5"
+  }
+}

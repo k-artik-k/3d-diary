@@ -1,0 +1,21 @@
+# Dependencies & build output
+node_modules/
+dist/
+.vite/
+
+# Private diary data, exports & secrets (NEVER commit!)
+*.env
+.env.*
+*.palimp
+*.csv
+*export*.json
+*backup*.json
+*diary-data*.json
+*arkive*.json
+*reddit*.json
+
+# Local Blender backups & large intermediate renders/textures
+blender/*.blend1
+*.log
+.DS_Store
+Thumbs.db

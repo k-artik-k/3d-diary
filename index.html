@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="description" content="A quiet, private 3D interactive memory diary." />
+    <title>Diary</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene-canvas" aria-label="Interactive 3D diary scene"></canvas>
+
+      <div class="vignette" aria-hidden="true"></div>
+      <div class="film-grain" aria-hidden="true"></div>
+
+      <!-- Opening wordmark (fades cleanly once diary opens) -->
+      <header id="title-overlay" class="title-overlay">
+        <h1 class="title-wordmark">The Diary</h1>
+        <p class="title-subtitle">click the leather cover to open</p>
+      </header>
+
+      <!-- Hidden native input for desktop/mobile typing & Telugu IME -->
+      <textarea
+        id="ink-input"
+        class="ink-input-hidden"
+        autocomplete="off"
+        autocorrect="off"
+        autocapitalize="sentences"
+        spellcheck="false"
+        aria-label="Write upon the diary page"
+      ></textarea>
+
+      <!-- Quiet bottom whisper (one-time onboarding hint or brief confirmation) -->
+      <div id="status-line" class="status-line" aria-live="polite"></div>
+
+      <!-- Mobile-only soft Send button when actively typing on touch screens -->
+      <button type="button" class="touch-send" id="btn-touch-send" hidden>Seal</button>
+
+      <!-- Accessible whisper controls — pure typography, zero console glyphs or pill clutter -->
+      <nav class="corner-controls" aria-label="Diary controls">
+        <button type="button" class="whisper-btn" id="btn-plain-read" hidden>Read</button>
+        <button type="button" class="whisper-btn" id="btn-close-book" hidden>Close</button>
+        <button type="button" class="whisper-btn" id="btn-archive">Archive</button>
+        <button type="button" class="whisper-btn" id="btn-mute">Sound</button>
+      </nav>
+
+      <!-- Accessible plain-text reader sheet (WCAG high contrast + copy) -->
+      <aside id="plain-reader" class="folio-backdrop" hidden aria-label="Readable transcript">
+        <div class="folio-sheet folio-sheet-narrow">
+          <div class="folio-rule-head">
+            <span id="plain-reader-date" class="folio-kicker">Reply</span>
+            <button type="button" class="folio-link" id="plain-reader-close">Close</button>
+          </div>
+          <p id="plain-reader-text" class="folio-prose"></p>
+          <div class="folio-inline-actions">
+            <button type="button" class="folio-link" id="plain-reader-copy">Copy text</button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Editorial folio ledger sheet (replaces generic SaaS modal & dashed dropzone) -->
+      <aside id="archive-drawer" class="folio-backdrop" hidden aria-label="Local archive ledger">
+        <div class="folio-sheet">
+          <div class="folio-rule-head">
+            <span class="folio-kicker">Ledger &amp; Bindings</span>
+            <button type="button" class="folio-link" id="archive-close">Return</button>
+          </div>
+
+          <h2 class="folio-heading">Local Memory Index</h2>
+          <p class="folio-prose" id="archive-stats">No pages bound yet.</p>
+          <p class="folio-sub" id="llm-status">Voice: checking local Ollama…</p>
+
+          <hr class="folio-hairline" />
+
+          <div class="folio-rows">
+            <label class="folio-row" for="file-arkive">
+              <span class="folio-row-title">Bind arKive Backup</span>
+              <span class="folio-row-note">JSON v2 export · locked entries skipped</span>
+              <input type="file" id="file-arkive" accept=".json,application/json" hidden />
+            </label>
+
+            <label class="folio-row" for="file-reddit">
+              <span class="folio-row-title">Bind Reddit Archive</span>
+              <span class="folio-row-note">posts.csv, comments.csv, or JSON</span>
+              <input type="file" id="file-reddit" accept=".csv,.json,text/csv,application/json" hidden />
+            </label>
+
+            <label class="folio-row" for="file-encrypted">
+              <span class="folio-row-title">Open Encrypted Copy</span>
+              <span class="folio-row-note">AES-256-GCM .palimp backup</span>
+              <input type="file" id="file-encrypted" accept=".palimp,.json,application/json" hidden />
+            </label>
+          </div>
+
+          <hr class="folio-hairline" />
+
+          <div class="folio-inline-actions">
+            <button type="button" class="folio-link" id="btn-test-llm">Recheck Voice</button>
+            <button type="button" class="folio-link" id="btn-export-enc">Save Encrypted</button>
+            <button type="button" class="folio-link folio-link-warn" id="btn-clear-archive">Clear Ledger</button>
+          </div>
+
+          <p class="folio-footnote">Everything stays strictly in this browser. Drop any export straight onto the desk at any time.</p>
+        </div>
+      </aside>
+
+      <!-- Subtle desk drag-drop overlay -->
+      <div id="drop-overlay" class="drop-overlay" hidden>
+        <div class="drop-line">Release to bind onto the local ledger</div>
+      </div>
+
+      <!-- Loading veil -->
+      <div id="loading-overlay" class="loading-overlay">
+        <span class="loading-title">Opening…</span>
+        <span class="loading-bar"><span id="loading-fill" class="loading-fill"></span></span>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
