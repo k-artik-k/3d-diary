@@ -46,6 +46,8 @@ const STATES = {
   THINKING_BEAT: 'THINKING_BEAT',
   TURNING_TO_MEMORY: 'TURNING_TO_MEMORY',
   EMERGING: 'EMERGING',
+  HOLDING_REPLY: 'HOLDING_REPLY',
+  FADING_REPLY: 'FADING_REPLY',
 };
 
 // DOM references
@@ -111,6 +113,9 @@ let streamedText = '';
 let streamHeader = '';
 let emergeTarget = 0;
 let emergeShown = 0;
+let replyHoldTimer = 0;
+let replyHoldDuration = 7.5;
+let replyFadeTimer = 0;
 let statusClearTimer = null;
 let activeStreamPromise = null;
 let activeRetrieval = null;
@@ -530,7 +535,12 @@ const scene3d = new PalimpsestScene(canvas, pageRig, {
     if (!siteLocked && archiveDrawer.hidden && plainReader.hidden) openDiary();
   },
   onClickRightPage: () => {
-    if (!siteLocked && archiveDrawer.hidden && plainReader.hidden && (state === STATES.READING || state === STATES.WRITING)) {
+    if (
+      !siteLocked &&
+      archiveDrawer.hidden &&
+      plainReader.hidden &&
+      (state === STATES.READING || state === STATES.WRITING || state === STATES.HOLDING_REPLY || state === STATES.FADING_REPLY)
+    ) {
       enterWritingMode();
     }
   },
@@ -598,6 +608,30 @@ scene3d.externalTick = (dt) => {
     emergeShown = Math.min(emergeTarget, emergeShown + dt * 0.42);
     scene3d.setReplyReveal(emergeShown);
     if (emergeShown >= 1.0 && latestReplyObj) {
+      // Scale reading hold time comfortably to reply word count (~6.5s to ~13s)
+      const words = String(latestReplyObj.text || '').trim().split(/\s+/).filter(Boolean).length;
+      replyHoldDuration = Math.max(6.5, Math.min(13.0, 4.0 + words * 0.14));
+      replyHoldTimer = 0;
+      state = STATES.HOLDING_REPLY;
+      updateControls();
+    }
+  } else if (state === STATES.HOLDING_REPLY) {
+    // Pause fade timer if the visitor opened the plain-text reader sheet
+    if (plainReader.hidden && archiveDrawer.hidden) {
+      replyHoldTimer += dt;
+      if (replyHoldTimer >= replyHoldDuration) {
+        state = STATES.FADING_REPLY;
+        replyFadeTimer = 0;
+        foley.playFadeWhisper();
+      }
+    }
+  } else if (state === STATES.FADING_REPLY) {
+    replyFadeTimer += dt;
+    const p = Math.max(0, 1.0 - replyFadeTimer / 2.6);
+    scene3d.setReplyReveal(p);
+    if (p <= 0) {
+      pageRig.clearRightReply();
+      scene3d.setReplyReveal(0.0);
       state = STATES.READING;
       updateControls();
     }
@@ -645,7 +679,7 @@ window.addEventListener('keydown', (ev) => {
     return;
   }
 
-  if (state === STATES.READING) {
+  if (state === STATES.READING || state === STATES.HOLDING_REPLY || state === STATES.FADING_REPLY) {
     if (ev.key === 'Escape') {
       ev.preventDefault();
       closeDiary();
