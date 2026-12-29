@@ -1,0 +1,22 @@
+name = "diary-memory-worker"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[ai]
+binding = "AI"
+
+# Create KV namespace once with: npx wrangler kv namespace create DIARY_KV
+# Then paste the returned id below before running `npx wrangler deploy`.
+[[kv_namespaces]]
+binding = "DIARY_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+[vars]
+# Comma-separated frontend origins allowed to call this Worker
+ALLOWED_ORIGINS = "http://localhost:5173,https://your-diary-site.pages.dev"
+CHAT_MODEL = "@cf/meta/llama-3.1-8b-instruct"
+EMBED_MODEL = "@cf/baai/bge-m3"
+
+# Required secrets (set via CLI, NEVER commit them here!):
+#   npx wrangler secret put DIARY_PASSWORD
+#   npx wrangler secret put SESSION_SECRET

@@ -376,6 +376,52 @@ body,
   color: rgba(206, 190, 162, 0.44);
 }
 
+.folio-sheet {
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+}
+
+.folio-cloud {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.folio-cloud-fields {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 12px;
+}
+
+.folio-input {
+  width: 100%;
+  appearance: none;
+  border: 0;
+  border-bottom: 1px solid rgba(196, 166, 112, 0.28);
+  background: transparent;
+  padding: 6px 0;
+  color: var(--parchment-ink);
+  font-family: 'IM Fell English', Georgia, serif;
+  font-size: 0.92rem;
+  outline: none;
+  transition: border-color 0.2s ease;
+}
+
+.folio-input::placeholder {
+  color: rgba(214, 198, 168, 0.36);
+  font-style: italic;
+}
+
+.folio-input:focus {
+  border-bottom-color: rgba(226, 194, 134, 0.78);
+}
+
+.folio-inline-tight {
+  margin-top: 4px;
+  justify-content: flex-start;
+  gap: 18px;
+}
+
 /* Minimal full-screen desk drop line */
 .drop-overlay {
   pointer-events: none;

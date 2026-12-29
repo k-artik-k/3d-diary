@@ -75,7 +75,7 @@
           <div class="folio-rows">
             <label class="folio-row" for="file-arkive">
               <span class="folio-row-title">Bind arKive Backup</span>
-              <span class="folio-row-note">JSON v2 export · locked entries skipped</span>
+              <span class="folio-row-note">JSON v2 · locked skipped</span>
               <input type="file" id="file-arkive" accept=".json,application/json" hidden />
             </label>
 
@@ -83,6 +83,12 @@
               <span class="folio-row-title">Bind Reddit Archive</span>
               <span class="folio-row-note">posts.csv, comments.csv, or JSON</span>
               <input type="file" id="file-reddit" accept=".csv,.json,text/csv,application/json" hidden />
+            </label>
+
+            <label class="folio-row" for="file-notebook">
+              <span class="folio-row-title">Bind Notebook</span>
+              <span class="folio-row-note">.txt / .md · childhood, school, OCR</span>
+              <input type="file" id="file-notebook" accept=".txt,.md,.markdown,text/plain,text/markdown" hidden />
             </label>
 
             <label class="folio-row" for="file-encrypted">
@@ -95,9 +101,26 @@
           <hr class="folio-hairline" />
 
           <div class="folio-inline-actions">
+            <button type="button" class="folio-link" id="btn-build-index">Build Life Index</button>
             <button type="button" class="folio-link" id="btn-test-llm">Recheck Voice</button>
             <button type="button" class="folio-link" id="btn-export-enc">Save Encrypted</button>
-            <button type="button" class="folio-link folio-link-warn" id="btn-clear-archive">Clear Ledger</button>
+            <button type="button" class="folio-link folio-link-warn" id="btn-clear-archive">Clear</button>
+          </div>
+
+          <hr class="folio-hairline" />
+
+          <div class="folio-cloud">
+            <span class="folio-kicker">Shared Cloud Link (Password-Locked)</span>
+            <div class="folio-cloud-fields">
+              <input type="url" id="cloud-url" class="folio-input" placeholder="https://your-worker.workers.dev" autocomplete="off" />
+              <input type="password" id="cloud-password" class="folio-input" placeholder="Password" autocomplete="off" />
+            </div>
+            <div class="folio-inline-actions folio-inline-tight">
+              <button type="button" class="folio-link" id="btn-cloud-unlock">Unlock Cloud</button>
+              <button type="button" class="folio-link" id="btn-cloud-sync" hidden>Sync to Cloud</button>
+              <button type="button" class="folio-link folio-link-warn" id="btn-cloud-lock" hidden>Lock</button>
+            </div>
+            <p class="folio-sub" id="cloud-status">Cloud link: not connected.</p>
           </div>
 
           <p class="folio-footnote">Everything stays strictly in this browser. Drop any export straight onto the desk at any time.</p>

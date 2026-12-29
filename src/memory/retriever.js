@@ -1,10 +1,12 @@
-// Multilingual local RAG retriever + third-person paraphrasing fallback + "On This Day" anniversary lookup.
-// Supports English, Telugu script (\u0C00-\u0C7F), and mixed Telugu + English (Tenglish).
+// Hybrid multilingual retriever:
+// Combines Exact Date parsing + Semantic Vector Cosine Similarity (Ollama bge-m3/nomic-embed)
+// + EN/TE/Tenglish TF-IDF keyword scoring + Life Chapter Cards for whole-life awareness!
 
 import { formatHumanDate, parseDateIntent } from './dateParser.js';
+import { cosineSimilarity } from './embeddings.js';
 import { splitSentences, tokenizeForSearch } from './textExtractor.js';
 
-function scoreEntry(entry, queryTokens, dateIntent, idfMap) {
+function scoreEntry(entry, queryTokens, dateIntent, idfMap, queryVector) {
   let score = 0;
   let exactDateMatch = false;
 
@@ -21,7 +23,7 @@ function scoreEntry(entry, queryTokens, dateIntent, idfMap) {
 
   if (queryTokens.length > 0) {
     const entrySet = new Set(entry.tokens || []);
-    const titleLower = `${entry.title} ${entry.subtitle} ${(entry.tags || []).join(' ')} ${entry.space}`.toLowerCase();
+    const titleLower = `${entry.era || ''} ${entry.title} ${entry.subtitle} ${(entry.tags || []).join(' ')} ${entry.space}`.toLowerCase();
     for (const qt of queryTokens) {
       const idf = idfMap.get(qt) || 1.2;
       if (entrySet.has(qt)) {
@@ -38,12 +40,26 @@ function scoreEntry(entry, queryTokens, dateIntent, idfMap) {
     }
   }
 
+  // Hybrid semantic vector boost when embeddings are present!
+  if (Array.isArray(queryVector) && Array.isArray(entry.vector) && entry.vector.length === queryVector.length) {
+    const sim = cosineSimilarity(queryVector, entry.vector);
+    if (sim > 0.25) {
+      score += sim * 14.0;
+    }
+  }
+
   return { entry, score, exactDateMatch };
 }
 
-export function retrieveEntries(query, entries, limit = 4) {
+function isBigPictureQuery(query) {
+  return /\b(childhood|kid|growing up|personality|kind of person|who is he|overall|summary|changed|friends|habits|life|family|favorite|always|usually|memories|years)\b|బాల్యం|ఎలాంటి|జీవితం/.test(
+    String(query || '').toLowerCase()
+  );
+}
+
+export function retrieveEntries(query, entries, limit = 4, { queryVector = null, chapters = [] } = {}) {
   if (!entries || entries.length === 0) {
-    return { matches: [], dateIntent: null, queryTokens: [] };
+    return { matches: [], dateIntent: null, queryTokens: [], matchedChapters: [] };
   }
 
   const allDates = entries.map((e) => e.date).filter(Boolean);
@@ -62,42 +78,57 @@ export function retrieveEntries(query, entries, limit = 4) {
   }
 
   const scored = entries
-    .map((e) => scoreEntry(e, queryTokens, dateIntent, idfMap))
-    .filter((r) => r.score > 0.6)
+    .map((e) => scoreEntry(e, queryTokens, dateIntent, idfMap, queryVector))
+    .filter((r) => r.score > 0.65)
     .sort((a, b) => {
       if (a.exactDateMatch !== b.exactDateMatch) return a.exactDateMatch ? -1 : 1;
       if (Math.abs(b.score - a.score) > 0.25) return b.score - a.score;
       return (b.entry.date || '').localeCompare(a.entry.date || '');
     });
 
-  if (dateIntent?.kind === 'exact') {
-    const exactOnly = scored.filter((r) => r.exactDateMatch);
-    if (exactOnly.length > 0) return { matches: exactOnly.slice(0, limit), dateIntent, queryTokens };
-    return { matches: [], dateIntent, queryTokens };
+  // Match Life Chapter Cards for broad / biographical questions
+  let matchedChapters = [];
+  if (Array.isArray(chapters) && chapters.length > 0) {
+    const broad = isBigPictureQuery(query);
+    matchedChapters = chapters
+      .map((ch) => {
+        const chSet = new Set(ch.tokens || []);
+        let overlap = broad ? 1.5 : 0;
+        for (const qt of queryTokens) {
+          if (chSet.has(qt) || ch.title.toLowerCase().includes(qt)) overlap += 2.0;
+        }
+        return { ch, overlap };
+      })
+      .filter((x) => x.overlap > 0.9)
+      .sort((a, b) => b.overlap - a.overlap)
+      .slice(0, 3)
+      .map((x) => x.ch);
   }
 
-  return { matches: scored.slice(0, limit), dateIntent, queryTokens };
+  if (dateIntent?.kind === 'exact') {
+    const exactOnly = scored.filter((r) => r.exactDateMatch);
+    if (exactOnly.length > 0) {
+      return { matches: exactOnly.slice(0, limit), dateIntent, queryTokens, matchedChapters };
+    }
+    return { matches: [], dateIntent, queryTokens, matchedChapters: [] };
+  }
+
+  return { matches: scored.slice(0, limit), dateIntent, queryTokens, matchedChapters };
 }
 
-/**
- * Silent anniversary lookup: finds an entry on today's month-day from an earlier year/month.
- */
 export function findOnThisDayEntry(entries, now = new Date()) {
   if (!entries || entries.length === 0) return null;
   const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const mmdd = todayIso.slice(5, 10);
   const dd = todayIso.slice(8, 10);
 
-  // First preference: same MM-DD from a previous year
   const sameYearDay = entries.find((e) => e.date && e.date !== todayIso && e.date.slice(5, 10) === mmdd);
   if (sameYearDay) return sameYearDay;
 
-  // Gentle fallback: same day of month from an earlier month
   const sameMonthDay = entries.find((e) => e.date && e.date < todayIso && e.date.slice(8, 10) === dd);
   return sameMonthDay || null;
 }
 
-// Lightweight first->third person converter for offline fallback so it recounts rather than dumps verbatim
 function shiftToThirdPerson(sentence) {
   return String(sentence || '')
     .replace(/\bI\s+am\b/gi, 'he was')
@@ -123,7 +154,15 @@ export function buildMemoryEchoReply(query, retrieval, totalEntries) {
     };
   }
 
-  const { matches, dateIntent } = retrieval;
+  const { matches, dateIntent, matchedChapters } = retrieval;
+  if ((!matches || matches.length === 0) && matchedChapters?.length > 0) {
+    return {
+      text: matchedChapters[0].summary,
+      sourceEntry: null,
+      mode: 'chapter-echo',
+    };
+  }
+
   if (!matches || matches.length === 0) {
     if (dateIntent?.kind === 'exact') {
       return {
@@ -169,20 +208,32 @@ export function buildMemoryEchoReply(query, retrieval, totalEntries) {
   };
 }
 
-export function formatRagContext(matches) {
-  return matches
-    .slice(0, 3)
-    .map((m, i) => {
-      const e = m.entry;
-      const bodySnippet = e.body.length > 900 ? `${e.body.slice(0, 900)}…` : e.body;
-      return [
-        `[Source ${i + 1} · ${e.source || 'diary'}] Date: ${e.date || 'unknown'} (${formatHumanDate(e.date)})`,
-        e.title ? `Topic: ${e.title}` : '',
-        e.space ? `Context: ${e.space}` : '',
-        `Raw notes (DO NOT copy verbatim — paraphrase in third person): ${bodySnippet}`,
-      ]
-        .filter(Boolean)
-        .join('\n');
-    })
-    .join('\n\n---\n\n');
+export function formatRagContext(matches, chapters = []) {
+  const parts = [];
+  if (Array.isArray(chapters) && chapters.length > 0) {
+    parts.push(
+      'Life Chapter Context:\n' +
+        chapters.map((c) => `- ${c.title}: ${c.summary}`).join('\n')
+    );
+  }
+  if (Array.isArray(matches) && matches.length > 0) {
+    parts.push(
+      matches
+        .slice(0, 3)
+        .map((m, i) => {
+          const e = m.entry;
+          const bodySnippet = e.body.length > 900 ? `${e.body.slice(0, 900)}…` : e.body;
+          const eraTag = e.era ? ` · ${e.era}` : '';
+          return [
+            `[Source ${i + 1} · ${e.source || 'diary'}${eraTag}] Date: ${e.date || 'unknown'} (${formatHumanDate(e.date)})`,
+            e.title ? `Topic: ${e.title}` : '',
+            `Raw notes (paraphrase in third person, do NOT copy verbatim): ${bodySnippet}`,
+          ]
+            .filter(Boolean)
+            .join('\n');
+        })
+        .join('\n\n---\n\n')
+    );
+  }
+  return parts.join('\n\n===\n\n');
 }

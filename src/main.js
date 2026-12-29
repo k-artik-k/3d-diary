@@ -11,8 +11,18 @@ import './styles.css';
 import { foley } from './audio/foley.js';
 import { PageCanvasRig } from './diary/pageCanvas.js';
 import { PalimpsestScene } from './diary/scene.js';
+import { generateChapterCards } from './memory/chapters.js';
+import {
+  askCloudWorker,
+  checkCloudStatus,
+  clearCloudSession,
+  getCloudUrl,
+  unlockCloudWorker,
+  uploadCuratedToCloud,
+} from './memory/cloud.js';
 import { decryptArchivePayload, encryptArchivePayload } from './memory/crypto.js';
 import { formatHumanDate } from './memory/dateParser.js';
+import { embedMissingEntries, embedText, pickEmbedModel } from './memory/embeddings.js';
 import { probeOllama, streamOllamaReply, warmupOllama } from './memory/ollama.js';
 import { buildMemoryEchoReply, findOnThisDayEntry, retrieveEntries } from './memory/retriever.js';
 import {
@@ -20,7 +30,9 @@ import {
   loadArchive,
   mergeArchiveEntries,
   parseArkiveExport,
+  parsePlainTextNotebook,
   parseRedditExport,
+  saveChapters,
 } from './memory/store.js';
 
 const ONBOARD_KEY = 'diary-onboarded-v1';
@@ -56,10 +68,18 @@ const archiveStats = document.getElementById('archive-stats');
 const llmStatusEl = document.getElementById('llm-status');
 const fileArkive = document.getElementById('file-arkive');
 const fileReddit = document.getElementById('file-reddit');
+const fileNotebook = document.getElementById('file-notebook');
 const fileEncrypted = document.getElementById('file-encrypted');
+const btnBuildIndex = document.getElementById('btn-build-index');
 const btnTestLlm = document.getElementById('btn-test-llm');
 const btnExportEnc = document.getElementById('btn-export-enc');
 const btnClearArchive = document.getElementById('btn-clear-archive');
+const cloudUrlInput = document.getElementById('cloud-url');
+const cloudPassInput = document.getElementById('cloud-password');
+const btnCloudUnlock = document.getElementById('btn-cloud-unlock');
+const btnCloudSync = document.getElementById('btn-cloud-sync');
+const btnCloudLock = document.getElementById('btn-cloud-lock');
+const cloudStatusEl = document.getElementById('cloud-status');
 const dropOverlay = document.getElementById('drop-overlay');
 const loadingOverlay = document.getElementById('loading-overlay');
 const loadingFill = document.getElementById('loading-fill');
@@ -68,7 +88,9 @@ const loadingFill = document.getElementById('loading-fill');
 let state = STATES.DESK_IDLE;
 let archiveEntries = [];
 let archiveMeta = null;
+let archiveChapters = [];
 let ollamaStatus = { online: false, model: null, base: null, installed: [] };
+let cloudStatus = { unlocked: false, online: false };
 let conversationHistory = []; // Last 3 turns for follow-up memory
 
 let currentSpreadDate = new Date().toISOString().slice(0, 10);
@@ -144,19 +166,38 @@ function renderArchiveInfo() {
     const parts = [];
     if (archiveMeta?.arkiveCount) parts.push(`${archiveMeta.arkiveCount} arKive`);
     if (archiveMeta?.redditCount) parts.push(`${archiveMeta.redditCount} Reddit`);
+    if (archiveMeta?.notebookCount) parts.push(`${archiveMeta.notebookCount} notebook`);
     const breakdown = parts.length > 0 ? ` (${parts.join(', ')})` : '';
+    const chNote = archiveChapters.length > 0 ? ` · ${archiveChapters.length} life chapters` : '';
+    const vecNote = archiveMeta?.vectorCount ? ` · ${archiveMeta.vectorCount} embedded` : '';
     const skipped = (archiveMeta?.skippedLocked || 0) + (archiveMeta?.skippedDrafts || 0);
     const skipNote = skipped > 0 ? ` · ${skipped} locked/draft skipped` : '';
-    archiveStats.textContent = `${archiveEntries.length} entries indexed locally${breakdown}${skipNote}.`;
+    archiveStats.textContent = `${archiveEntries.length} entries indexed${breakdown}${chNote}${vecNote}${skipNote}.`;
   }
 
+  const embedModel = pickEmbedModel(ollamaStatus.installed || []);
   if (!ollamaStatus.online) {
     llmStatusEl.textContent = 'Voice: local Ollama offline · quiet fallback active';
   } else if (!ollamaStatus.model) {
     llmStatusEl.textContent = 'Voice: Ollama running, no model pulled yet';
   } else {
-    llmStatusEl.textContent = `Voice: local Ollama · ${ollamaStatus.model}`;
+    llmStatusEl.textContent = `Voice: local Ollama · ${ollamaStatus.model}${embedModel ? ` + ${embedModel}` : ''}`;
   }
+
+  btnCloudSync.hidden = !cloudStatus.unlocked;
+  btnCloudLock.hidden = !cloudStatus.unlocked;
+  if (cloudStatus.unlocked) {
+    cloudStatusEl.textContent = `Cloud link: unlocked (${cloudStatus.entries ?? '?'} cloud entries, ${cloudStatus.chapters ?? '?'} chapters).`;
+  } else if (getCloudUrl()) {
+    cloudStatusEl.textContent = 'Cloud link: locked — enter password to access.';
+  } else {
+    cloudStatusEl.textContent = 'Cloud link: not connected.';
+  }
+}
+
+async function refreshCloud() {
+  cloudStatus = await checkCloudStatus();
+  renderArchiveInfo();
 }
 
 async function refreshOllama() {
@@ -263,23 +304,50 @@ function launchOllamaStream(question, retrieval) {
   emergeTarget = 0;
 
   activeStreamPromise = (async () => {
+    // 1. If a password-locked Cloudflare Worker session is unlocked, query it securely!
+    if (cloudStatus.unlocked) {
+      const cloudReply = await askCloudWorker({ question, history: conversationHistory });
+      if (cloudReply?.text) {
+        streamedText = cloudReply.text;
+        streamHeader = cloudReply.sourceEntry?.date ? formatHumanDate(cloudReply.sourceEntry.date) : '';
+        streamStarted = true;
+        return cloudReply;
+      }
+    }
+
+    // 2. Otherwise check local Ollama (with semantic query vector + Life Chapter Cards!)
     if (!ollamaStatus.online || !ollamaStatus.model) {
       ollamaStatus = await probeOllama();
       renderArchiveInfo();
     }
 
+    let finalRetrieval = retrieval;
+    if (ollamaStatus.online && pickEmbedModel(ollamaStatus.installed || [])) {
+      const qEmb = await embedText(question, ollamaStatus);
+      if (qEmb?.vector) {
+        finalRetrieval = retrieveEntries(question, archiveEntries, 4, {
+          queryVector: qEmb.vector,
+          chapters: archiveChapters,
+        });
+        activeRetrieval = finalRetrieval;
+        streamHeader = finalRetrieval.matches[0]?.entry?.date
+          ? formatHumanDate(finalRetrieval.matches[0].entry.date)
+          : '';
+      }
+    }
+
     if (ollamaStatus.online && ollamaStatus.model) {
       const result = await streamOllamaReply({
         question,
-        matches: retrieval.matches,
-        dateIntent: retrieval.dateIntent,
+        matches: finalRetrieval.matches,
+        chapters: finalRetrieval.matchedChapters || [],
+        dateIntent: finalRetrieval.dateIntent,
         totalEntries: archiveEntries.length,
         history: conversationHistory,
         status: ollamaStatus,
         onChunk: (partial) => {
           streamedText = partial;
           streamStarted = true;
-          // While streaming into the emergence buffer, update smoothly!
           if (state === STATES.EMERGING) {
             pageRig.renderFullReply(streamedText, streamHeader);
             emergeTarget = 1.0;
@@ -289,7 +357,7 @@ function launchOllamaStream(question, retrieval) {
       if (result && result.text) return result;
     }
 
-    const echo = buildMemoryEchoReply(question, retrieval, archiveEntries.length);
+    const echo = buildMemoryEchoReply(question, finalRetrieval, archiveEntries.length);
     if (!streamStarted && echo?.text) {
       streamedText = echo.text;
       streamHeader = echo.sourceEntry?.date ? formatHumanDate(echo.sourceEntry.date) : '';
@@ -357,7 +425,7 @@ function submitQuestion() {
   showStatus('');
   updateControls();
 
-  activeRetrieval = retrieveEntries(question, archiveEntries, 4);
+  activeRetrieval = retrieveEntries(question, archiveEntries, 4, { chapters: archiveChapters });
   launchOllamaStream(question, activeRetrieval);
 }
 
@@ -376,6 +444,17 @@ async function handleImportFile(file, kind = 'auto') {
       archiveMeta = res.meta;
       renderArchiveInfo();
       showStatus(`Unlocked ${archiveEntries.length} entries locally.`, 3200);
+      return;
+    }
+
+    if (kind === 'notebook' || lower.endsWith('.txt') || lower.endsWith('.md') || lower.endsWith('.markdown')) {
+      const era = window.prompt('Label this notebook era (e.g. childhood, school, college, journal):', 'childhood') || 'journal';
+      const parsed = parsePlainTextNotebook(raw, file.name, era.trim());
+      const res = await mergeArchiveEntries(parsed.entries, {});
+      archiveEntries = res.entries;
+      archiveMeta = res.meta;
+      renderArchiveInfo();
+      showStatus(`Bound ${parsed.addedCount} ${era} notes locally.`, 3400);
       return;
     }
 
@@ -616,10 +695,85 @@ fileReddit.addEventListener('change', (ev) => {
   if (f) handleImportFile(f, 'reddit');
   fileReddit.value = '';
 });
+fileNotebook.addEventListener('change', (ev) => {
+  const f = ev.target.files?.[0];
+  if (f) handleImportFile(f, 'notebook');
+  fileNotebook.value = '';
+});
 fileEncrypted.addEventListener('change', (ev) => {
   const f = ev.target.files?.[0];
   if (f) handleImportFile(f, 'encrypted');
   fileEncrypted.value = '';
+});
+
+btnBuildIndex.addEventListener('click', async () => {
+  if (archiveEntries.length === 0) {
+    showStatus('Bind some entries first.', 2400);
+    return;
+  }
+  btnBuildIndex.disabled = true;
+  try {
+    if (ollamaStatus.online && pickEmbedModel(ollamaStatus.installed || [])) {
+      const embRes = await embedMissingEntries(archiveEntries, ollamaStatus, (done, total) => {
+        llmStatusEl.textContent = `Embedding memories: ${done}/${total}…`;
+      });
+      if (embRes.updated.length > 0) {
+        const merged = await mergeArchiveEntries(embRes.updated, {});
+        archiveEntries = merged.entries;
+        archiveMeta = merged.meta;
+      }
+    }
+    const cards = await generateChapterCards(archiveEntries, ollamaStatus, (done, total, label) => {
+      llmStatusEl.textContent = `Building chapter ${done}/${total}: ${label}…`;
+    });
+    archiveChapters = await saveChapters(cards);
+    renderArchiveInfo();
+    showStatus(`Built ${archiveChapters.length} life chapter cards.`, 3400);
+  } catch (err) {
+    showStatus(`Index failed: ${err.message}`, 3600);
+  } finally {
+    btnBuildIndex.disabled = false;
+  }
+});
+
+btnCloudUnlock.addEventListener('click', async () => {
+  const url = cloudUrlInput.value.trim();
+  const pw = cloudPassInput.value;
+  if (!url || !pw) {
+    cloudStatusEl.textContent = 'Enter both Worker URL and password.';
+    return;
+  }
+  try {
+    cloudStatusEl.textContent = 'Unlocking…';
+    await unlockCloudWorker(url, pw);
+    cloudPassInput.value = '';
+    await refreshCloud();
+    showStatus('Cloud diary unlocked.', 2600);
+  } catch (err) {
+    cloudStatusEl.textContent = `Locked: ${err.message}`;
+  }
+});
+
+btnCloudSync.addEventListener('click', async () => {
+  if (archiveEntries.length === 0) {
+    showStatus('Bind curated entries first.', 2400);
+    return;
+  }
+  try {
+    cloudStatusEl.textContent = 'Uploading & embedding on Cloudflare AI…';
+    const res = await uploadCuratedToCloud(archiveEntries, archiveChapters);
+    await refreshCloud();
+    showStatus(`Synced ${res.storedEntries} entries & ${res.storedChapters} chapters.`, 3400);
+  } catch (err) {
+    cloudStatusEl.textContent = `Sync failed: ${err.message}`;
+  }
+});
+
+btnCloudLock.addEventListener('click', () => {
+  clearCloudSession();
+  cloudStatus = { unlocked: false, online: Boolean(getCloudUrl()) };
+  renderArchiveInfo();
+  showStatus('Cloud session locked.', 2200);
 });
 
 window.addEventListener('dragover', (ev) => {
@@ -667,6 +821,7 @@ btnClearArchive.addEventListener('click', async () => {
   await clearArchive();
   archiveEntries = [];
   archiveMeta = null;
+  archiveChapters = [];
   latestReplyObj = null;
   conversationHistory = [];
   pageRig.clearRightReply();
@@ -678,12 +833,15 @@ btnClearArchive.addEventListener('click', async () => {
 async function init() {
   try {
     await document.fonts.ready;
-    const saved = await loadArchive().catch(() => ({ entries: [], meta: null }));
+    cloudUrlInput.value = getCloudUrl();
+    const saved = await loadArchive().catch(() => ({ entries: [], meta: null, chapters: [] }));
     archiveEntries = saved.entries || [];
     archiveMeta = saved.meta || null;
+    archiveChapters = saved.chapters || [];
     if (archiveEntries[0]?.date) currentSpreadDate = archiveEntries[0].date;
     renderArchiveInfo();
     refreshOllama();
+    refreshCloud();
 
     await scene3d.load();
     updateControls();
