@@ -321,7 +321,7 @@ function launchOllamaStream(question, retrieval) {
   emergeTarget = 0;
 
   activeStreamPromise = (async () => {
-    // 1. If a password-locked Cloudflare Worker session is unlocked, query it securely!
+    // 1. If on deployed cloud site OR a cloud session is unlocked, use Cloudflare Workers AI
     if (cloudStatus.unlocked) {
       const cloudReply = await askCloudWorker({ question, history: conversationHistory });
       if (cloudReply?.text) {
@@ -329,6 +329,13 @@ function launchOllamaStream(question, retrieval) {
         streamHeader = cloudReply.sourceEntry?.date ? formatHumanDate(cloudReply.sourceEntry.date) : '';
         streamStarted = true;
         return cloudReply;
+      }
+      if (isSitePasswordMode()) {
+        const msg = 'The voice did not answer just now. Try again in a moment.';
+        streamedText = msg;
+        streamHeader = '';
+        streamStarted = true;
+        return { text: msg, sourceEntry: null, mode: 'cloud-error' };
       }
     }
 
@@ -372,6 +379,14 @@ function launchOllamaStream(question, retrieval) {
         },
       });
       if (result && result.text) return result;
+    }
+
+    if (isSitePasswordMode() && !cloudStatus.unlocked) {
+      const msg = 'This ledger is locked. Refresh and enter the password to ask.';
+      streamedText = msg;
+      streamHeader = '';
+      streamStarted = true;
+      return { text: msg, sourceEntry: null, mode: 'cloud-locked' };
     }
 
     const echo = buildMemoryEchoReply(question, finalRetrieval, archiveEntries.length);

@@ -81,7 +81,24 @@ function getCorsHeaders(request, env) {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  const allowedOrigin = allowList.includes(origin) ? origin : allowList[0] || '';
+  const matchesOrigin = (o) =>
+    allowList.some((pattern) => {
+      if (pattern === o) return true;
+      // Support safe subdomain wildcards like https://*.3d-diary-5hk.pages.dev
+      if (pattern.includes('*.')) {
+        const re = new RegExp(
+          '^' +
+            pattern
+              .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+              .replace('\\*\\.', '[a-z0-9-]+\\.') +
+            '$',
+          'i'
+        );
+        return re.test(o);
+      }
+      return false;
+    });
+  const allowedOrigin = matchesOrigin(origin) ? origin : allowList[0] || '';
   return {
     'Access-Control-Allow-Origin': allowedOrigin,
     'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
@@ -309,13 +326,18 @@ export default {
         },
       ];
 
-      const aiRes = await env.AI.run(env.CHAT_MODEL || '@cf/meta/llama-3.1-8b-instruct', {
-        messages,
-        max_tokens: 160,
-        temperature: 0.34,
-      });
+      let aiRes;
+      try {
+        aiRes = await env.AI.run(env.CHAT_MODEL || '@cf/meta/llama-3.1-8b-instruct', {
+          messages,
+          max_tokens: 160,
+          temperature: 0.34,
+        });
+      } catch (err) {
+        return json({ error: `Workers AI error: ${err?.message || String(err)}` }, 502, cors);
+      }
 
-      const replyText = String(aiRes?.response || aiRes?.text || '').trim();
+      const replyText = String(aiRes?.response || aiRes?.text || aiRes?.choices?.[0]?.message?.content || '').trim();
       return json(
         {
           ok: true,
